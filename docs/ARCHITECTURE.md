@@ -193,7 +193,7 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 |---|---|---|
 | Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
 | backend : moteur, CLI, API, tests | Codex via Orca | à faire |
-| frontend : tableau de bord | T3 Code | à faire |
+| frontend : tableau de bord | T3 Code | fait : 5 pages, client d'API typé, mode démo, 29 tests Vitest ; `npm run build` et `npm run lint` verts (lancer et tester : `frontend/README.md`). Non branché à l'API réelle : pas d'endpoint pour le banc du détecteur ni la file de revue, un seul `sample_output` par cas |
 | infra : compose, Terraform, CI | Hermes via Orca | à faire |
 | packs : 3 niches + mutations | Claude Code | à faire |
 | agents LangGraph | phase 2 | à faire |
