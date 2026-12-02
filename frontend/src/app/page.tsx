@@ -4,7 +4,7 @@ import Link from "next/link";
 import { api } from "@/lib/api";
 import { demoRuns } from "@/lib/demo";
 import { useApiData } from "@/lib/use-api-data";
-import { Card, DecisionBadge, Delta, EmptyState, formatDate, Loading, PageHeader, Stat, StatusPill } from "@/components/ui";
+import { Card, DecisionBadge, Delta, EmptyState, formatDate, Gate, PageHeader, Stat, StatusPill } from "@/components/ui";
 import type { RunSummary } from "@/lib/types";
 
 export default function HomePage() {
@@ -16,7 +16,7 @@ export default function HomePage() {
         title="Dernières campagnes"
         subtitle="Chaque campagne compare une version de référence (baseline) à une version candidate sur un pack de tests. La décision résume le risque de régression."
       />
-      {state.phase === "loading" ? <Loading /> : <RunsOverview runs={sortRuns(state.data)} />}
+      <Gate state={state}>{(runs) => <RunsOverview runs={sortRuns(runs)} />}</Gate>
     </>
   );
 }

@@ -18,7 +18,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <DemoBanner />
         <main className="mx-auto w-full max-w-6xl px-4 py-8">{children}</main>
         <footer className="mx-auto max-w-6xl px-4 pb-10 text-xs text-slate-500">
-          Groundtruth — tests de régression pour l&apos;IA, en local. Données de démonstration entièrement fictives.
+          Groundtruth — tests de régression pour l&apos;IA, en local. Démonstration officielle : K2 Horizon en local via Ollama. Données entièrement fictives.
         </footer>
       </body>
     </html>

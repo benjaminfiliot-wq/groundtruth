@@ -7,6 +7,7 @@ import {
   STATUS_LABELS,
 } from "@/lib/verdict";
 import type { Decision, RunStatus } from "@/lib/types";
+import type { DataState } from "@/lib/use-api-data";
 
 export function PageHeader({
   title,
@@ -119,4 +120,23 @@ export function formatDate(iso: string): string {
     timeStyle: "short",
     timeZone: "UTC",
   }).format(date) + " UTC";
+}
+
+/** Affiche chargement / erreur, sinon délègue le rendu des données prêtes. */
+export function Gate<T>({
+  state,
+  children,
+}: {
+  state: DataState<T>;
+  children: (data: T, demo: boolean) => ReactNode;
+}) {
+  if (state.phase === "loading") return <Loading />;
+  if (state.phase === "error") {
+    return (
+      <p role="alert" className="rounded-lg border border-red-300 bg-red-50 p-6 text-sm text-red-900">
+        {state.message}
+      </p>
+    );
+  }
+  return <>{children(state.data, state.demo)}</>;
 }

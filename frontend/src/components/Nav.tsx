@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { ModelBadge } from "./ModelBadge";
 
 const LINKS = [
   { href: "/", label: "Campagnes" },
@@ -41,6 +42,7 @@ export function Nav() {
             </li>
           ))}
         </ul>
+        <ModelBadge />
       </nav>
     </header>
   );

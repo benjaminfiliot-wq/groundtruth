@@ -5,7 +5,7 @@ import { use, useCallback, useMemo, useState } from "react";
 import { api, ApiError } from "@/lib/api";
 import { demoRun } from "@/lib/demo";
 import { useApiData } from "@/lib/use-api-data";
-import { Card, DecisionBadge, Delta, EmptyState, formatDate, Loading, PageHeader, Stat, StatusPill } from "@/components/ui";
+import { Card, DecisionBadge, Delta, EmptyState, formatDate, Gate, PageHeader, Stat, StatusPill } from "@/components/ui";
 import {
   CASE_STATUS_LABELS,
   decisionStyle,
@@ -30,8 +30,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   }, [id]);
   const { state } = useApiData(call, fallback);
 
-  if (state.phase === "loading") return <Loading />;
-  return <RunView run={state.data} />;
+  return <Gate state={state}>{(run) => <RunView run={run} />}</Gate>;
 }
 
 function RunView({ run }: { run: RunDetail }) {

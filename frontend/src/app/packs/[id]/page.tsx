@@ -5,7 +5,7 @@ import { use, useCallback } from "react";
 import { api, ApiError } from "@/lib/api";
 import { demoPack } from "@/lib/demo";
 import { useApiData } from "@/lib/use-api-data";
-import { Card, EmptyState, Loading, PageHeader } from "@/components/ui";
+import { Card, EmptyState, Gate, PageHeader } from "@/components/ui";
 import { formatRate } from "@/lib/verdict";
 import type { PackDetail } from "@/lib/types";
 
@@ -19,8 +19,7 @@ export default function PackPage({ params }: { params: Promise<{ id: string }> }
   }, [id]);
   const { state } = useApiData(call, fallback);
 
-  if (state.phase === "loading") return <Loading />;
-  return <PackView pack={state.data} />;
+  return <Gate state={state}>{(pack) => <PackView pack={pack} />}</Gate>;
 }
 
 function PackView({ pack }: { pack: PackDetail }) {
