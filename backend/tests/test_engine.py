@@ -77,11 +77,17 @@ def test_stats_and_flaky(pack, baseline, candidate):
 
 def test_benchmark(pack, baseline):
     result = benchmark(pack, baseline)
-    assert (result["precision"], result["recall"], result["false_positives"]) == (1, 1, 0)
+    assert result["block"] == {
+        "precision": 1, "recall": 1, "false_positives": 0, "true_positives": 1,
+        "false_negatives": 0, "true_negatives": 1,
+    }
     assert result["mean_detection_time_s"] > 0
     pack.thresholds.block_on_critical = False
-    assert benchmark(pack, baseline)["recall"] == 0
-    assert benchmark(pack, baseline, include_warn=True)["recall"] == 1
+    result = benchmark(pack, baseline)
+    assert result["block"]["recall"] == 0
+    assert result["block_or_warn"]["recall"] == 1
+    assert not result["mutations"][0]["detected"]
+    assert benchmark(pack, baseline, include_warn=True)["mutations"][0]["detected"]
 
 
 @pytest.mark.parametrize(("action", "field", "expected"), [

@@ -16,6 +16,7 @@ from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
 from . import providers
+from .benchmark import benchmark
 from .engine import alert, compare_targets
 from .models import load_pack, load_target
 from .reports import json_report, markdown_report
@@ -33,6 +34,12 @@ class ReviewRequest(BaseModel):
     case_id: str
     label: Literal["ok", "ko"]
     note: str = ""
+
+
+class BenchmarkRequest(BaseModel):
+    pack: str
+    target: str
+    repeats: int = Field(default=1, ge=1)
 
 
 def timestamp() -> str:
@@ -77,9 +84,18 @@ def create_app(root: Path | None = None, db: Path | None = None) -> FastAPI:
                 );
                 CREATE TABLE IF NOT EXISTS reviews (
                     id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
-                    case_id TEXT NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL
+                    case_id TEXT NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL,
+                    created_at TEXT
+                );
+                CREATE TABLE IF NOT EXISTS benchmarks (
+                    id TEXT PRIMARY KEY, created_at TEXT NOT NULL, finished_at TEXT,
+                    pack TEXT NOT NULL, target TEXT NOT NULL, status TEXT NOT NULL, result TEXT
                 );
             """)
+            connection.execute("BEGIN IMMEDIATE")
+            columns = connection.execute("PRAGMA table_info(reviews)").fetchall()
+            if not any(column["name"] == "created_at" for column in columns):
+                connection.execute("ALTER TABLE reviews ADD COLUMN created_at TEXT")
         yield
 
     app = FastAPI(title="Groundtruth", lifespan=lifespan)
@@ -213,10 +229,117 @@ def create_app(root: Path | None = None, db: Path | None = None) -> FastAPI:
             raise HTTPException(404, "Cas introuvable")
         with connect() as connection:
             cursor = connection.execute(
-                "INSERT INTO reviews (run_id, case_id, label, note) VALUES (?, ?, ?, ?)",
-                (review.run_id, review.case_id, review.label, review.note),
+                """INSERT INTO reviews (run_id, case_id, label, note, created_at)
+                   VALUES (?, ?, ?, ?, ?)""",
+                (review.run_id, review.case_id, review.label, review.note, timestamp()),
             )
             return {"id": cursor.lastrowid}
+
+    @app.get("/reviews")
+    def list_reviews():
+        with connect() as connection:
+            rows = connection.execute(
+                "SELECT run_id, case_id, label, note, created_at FROM reviews ORDER BY id DESC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    @app.get("/reviews/queue")
+    def review_queue():
+        with connect() as connection:
+            connection.execute("BEGIN")
+            runs = connection.execute(
+                """SELECT id, verdict FROM runs WHERE status = 'done' AND verdict IS NOT NULL
+                   ORDER BY created_at DESC, id DESC"""
+            ).fetchall()
+            reviewed = {
+                (row["run_id"], row["case_id"])
+                for row in connection.execute("SELECT run_id, case_id FROM reviews")
+            }
+        queue = []
+        for run in runs:
+            for case in json.loads(run["verdict"])["cases"]:
+                if (run["id"], case["case_id"]) in reviewed:
+                    continue
+                failed = case["failed_checks"]
+                reasons = {
+                    "flaky": case["flaky"],
+                    "judge_failed": "judge" in failed,
+                    "similarity_failed": "semantic_similarity" in failed,
+                    "regressed": case["status"] == "regressed",
+                }
+                reason = next((name for name, applies in reasons.items() if applies), None)
+                if reason:
+                    queue.append({
+                        "run_id": run["id"], "case_id": case["case_id"], "task": case["task"],
+                        "reason": reason, "baseline_output": case.get("baseline_output"),
+                        "candidate_output": case["sample_output"],
+                    })
+        return queue
+
+    def execute_benchmark(benchmark_id, pack, target, repeats):
+        try:
+            with connect() as connection:
+                connection.execute(
+                    "UPDATE benchmarks SET status = 'running' WHERE id = ?", (benchmark_id,),
+                )
+            result = benchmark(pack, target, repeats=repeats)
+            with connect() as connection:
+                connection.execute(
+                    """UPDATE benchmarks SET status = 'done', finished_at = ?, result = ?
+                       WHERE id = ?""",
+                    (timestamp(), json_report(result), benchmark_id),
+                )
+        except Exception:
+            logging.getLogger(__name__).exception("Échec du benchmark %s", benchmark_id)
+            with connect() as connection:
+                connection.execute(
+                    "UPDATE benchmarks SET status = 'error', finished_at = ? WHERE id = ?",
+                    (timestamp(), benchmark_id),
+                )
+
+    @app.post("/benchmarks")
+    def queue_benchmark(request: BenchmarkRequest, background: BackgroundTasks):
+        pack = get_pack(request.pack)
+        target = get_target(request.target)
+        benchmark_id = uuid4().hex
+        with connect() as connection:
+            connection.execute(
+                """INSERT INTO benchmarks (id, created_at, pack, target, status)
+                   VALUES (?, ?, ?, ?, 'queued')""",
+                (benchmark_id, timestamp(), request.pack, request.target),
+            )
+        background.add_task(execute_benchmark, benchmark_id, pack, target, request.repeats)
+        return {"id": benchmark_id, "status": "queued"}
+
+    @app.get("/benchmarks")
+    def list_benchmarks():
+        with connect() as connection:
+            rows = connection.execute(
+                """SELECT id, created_at, pack, target, status, result
+                   FROM benchmarks ORDER BY created_at DESC, id DESC"""
+            ).fetchall()
+        summaries = []
+        for row in rows:
+            summary = dict(row)
+            result = summary.pop("result")
+            block = json.loads(result)["block"] if result else None
+            summary["block"] = (
+                {key: block[key] for key in ("precision", "recall", "false_positives")}
+                if block is not None else None
+            )
+            summaries.append(summary)
+        return summaries
+
+    @app.get("/benchmarks/{benchmark_id}")
+    def benchmark_detail(benchmark_id: str):
+        with connect() as connection:
+            row = connection.execute(
+                """SELECT id, status, created_at, finished_at, pack, target, result
+                   FROM benchmarks WHERE id = ?""", (benchmark_id,),
+            ).fetchone()
+        if row is None:
+            raise HTTPException(404, "Benchmark introuvable")
+        return {**dict(row), "result": json.loads(row["result"]) if row["result"] else None}
 
     return app
 

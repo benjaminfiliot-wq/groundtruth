@@ -1,4 +1,5 @@
 ﻿from statistics import mean
+from datetime import datetime, timezone
 from time import perf_counter
 
 from .engine import compare, run_campaign
@@ -40,26 +41,53 @@ def mutate(target: Target, mutation: Mutation) -> Target:
 
 def benchmark(pack: DomainPack, target: Target, *, repeats=1, workers=2,
               judge=None, include_warn=False) -> dict:
+    created_at = datetime.now(timezone.utc).isoformat()
     baseline = run_campaign(pack, target, repeats=repeats, workers=workers, judge=judge)
     results = []
     for mutation in pack.mutations:
+        identity = {"id": mutation.id, "label": mutation.label}
+        if mutation.providers is not None and target.provider not in mutation.providers:
+            results.append({
+                **identity, "decision": None, "detected": False, "skipped": True,
+                "skip_reason": f"Fournisseur exclu : {target.provider}",
+                "detection_time_s": None, "regressed_cases": [],
+            })
+            continue
         start = perf_counter()
         candidate = run_campaign(
             pack, mutate(target, mutation), repeats=repeats, workers=workers, judge=judge,
         )
-        decision = compare(pack, baseline, candidate)["decision"]
+        verdict = compare(pack, baseline, candidate)
+        decision = verdict["decision"]
         results.append({
-            "id": mutation.id, "label": mutation.label, "decision": decision,
+            **identity, "decision": decision,
             "detected": decision == "BLOCK" or (include_warn and decision == "WARN"),
+            "skipped": False, "skip_reason": None,
             "detection_time_s": perf_counter() - start,
+            "regressed_cases": [
+                case["case_id"] for case in verdict["cases"] if case["status"] == "regressed"
+            ],
         })
-    positives = [result for result in results if result["detected"]]
+    executed = [result for result in results if not result["skipped"]]
+    return {
+        "pack": pack.id, "target": target.name, "created_at": created_at,
+        "block": metrics(executed, {"BLOCK"}),
+        "block_or_warn": metrics(executed, {"BLOCK", "WARN"}),
+        "mean_detection_time_s": mean(r["detection_time_s"] for r in executed) if executed else 0.0,
+        "mutations": results,
+    }
+
+
+def metrics(results, decisions):
+    positives = [result for result in results if result["decision"] in decisions]
     true_positives = sum(result["label"] == "regression" for result in positives)
     regressions = sum(result["label"] == "regression" for result in results)
+    false_positives = len(positives) - true_positives
     return {
         "precision": true_positives / len(positives) if positives else 0.0,
         "recall": true_positives / regressions if regressions else 0.0,
-        "false_positives": len(positives) - true_positives,
-        "mean_detection_time_s": mean(r["detection_time_s"] for r in results) if results else 0.0,
-        "mutations": results,
+        "false_positives": false_positives,
+        "true_positives": true_positives,
+        "false_negatives": regressions - true_positives,
+        "true_negatives": len(results) - regressions - false_positives,
     }

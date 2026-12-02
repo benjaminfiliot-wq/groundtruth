@@ -34,7 +34,7 @@ def test_cli(tmp_path, monkeypatch, capsys):
     assert json.loads((tmp_path / "verdict.json").read_text(encoding="utf-8"))["decision"] == "BLOCK"
     assert (tmp_path / "rapport.md").read_text(encoding="utf-8") == capsys.readouterr().out
     assert main(["benchmark", "--pack", pack_path, "--target", str(FIXTURES / "baseline.yaml")]) == 0
-    assert json.loads(capsys.readouterr().out)["recall"] == 1
+    assert json.loads(capsys.readouterr().out)["block"]["recall"] == 1
     assert main(["validate", "absent"]) == 2
 
 
@@ -86,12 +86,39 @@ def test_api(tmp_path, monkeypatch):
         assert report.headers["content-type"].startswith("text/markdown")
         assert "BLOCK" in report.text
         review = {"run_id": run_id, "case_id": "voyant", "label": "ko", "note": "Voyant absent"}
+        queue = client.get("/reviews/queue").json()
+        assert queue == [{
+            "run_id": run_id, "case_id": "voyant", "task": "tri", "reason": "regressed",
+            "baseline_output": run["verdict"]["cases"][0]["baseline_output"],
+            "candidate_output": run["verdict"]["cases"][0]["sample_output"],
+        }]
+        assert queue[0]["baseline_output"] != queue[0]["candidate_output"]
         assert client.post("/reviews", json=review).status_code == 200
+        assert client.get("/reviews/queue").json() == []
+        saved_review, = client.get("/reviews").json()
+        assert saved_review == {**review, "created_at": saved_review["created_at"]}
+        assert saved_review["created_at"]
         assert client.post("/reviews", json={**review, "case_id": "absent"}).status_code == 404
         preflight = client.options("/runs", headers={
             "Origin": "http://localhost:3000", "Access-Control-Request-Method": "POST",
         })
         assert preflight.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+        benchmark_request = {"pack": "fictif", "target": "targets/baseline.yaml", "repeats": 2}
+        assert client.get("/benchmarks/absent").status_code == 404
+        assert client.post("/benchmarks", json={**benchmark_request, "repeats": 0}).status_code == 422
+        queued = client.post("/benchmarks", json=benchmark_request).json()
+        assert queued["status"] == "queued"
+        benchmark_id = queued["id"]
+        benchmark = client.get(f"/benchmarks/{benchmark_id}").json()
+        assert benchmark["status"] == "done"
+        assert benchmark["finished_at"]
+        assert benchmark["result"]["block"]["true_positives"] == 1
+        assert client.get("/benchmarks").json() == [{
+            "id": benchmark_id, "created_at": benchmark["created_at"], "pack": "fictif",
+            "target": "targets/baseline.yaml", "status": "done",
+            "block": {"precision": 1, "recall": 1, "false_positives": 0},
+        }]
 
         def fail(*args):
             raise RuntimeError("panne fictive")
@@ -100,10 +127,33 @@ def test_api(tmp_path, monkeypatch):
         failed_id = client.post("/runs", json=request).json()["id"]
         assert client.get(f"/runs/{failed_id}").json()["status"] == "error"
         assert client.get(f"/runs/{failed_id}/report.md").status_code == 409
+        failed_benchmark = client.post("/benchmarks", json=benchmark_request).json()["id"]
+        failed = client.get(f"/benchmarks/{failed_benchmark}").json()
+        assert failed["status"] == "error"
+        assert failed["finished_at"] and failed["result"] is None
 
     with TestClient(create_app(tmp_path, db)) as client:
         assert client.get(f"/runs/{run_id}").json() == run
+        assert client.get("/reviews").json() == [saved_review]
+        assert client.get(f"/benchmarks/{benchmark_id}").json() == benchmark
     with sqlite3.connect(db) as connection:
         assert connection.execute("SELECT case_id, label, note FROM reviews").fetchall() == [
             ("voyant", "ko", "Voyant absent"),
         ]
+
+
+def test_review_schema_migration(tmp_path):
+    db = tmp_path / "legacy.sqlite"
+    with sqlite3.connect(db) as connection:
+        connection.executescript("""
+            CREATE TABLE reviews (
+                id INTEGER PRIMARY KEY, run_id TEXT NOT NULL REFERENCES runs(id),
+                case_id TEXT NOT NULL, label TEXT NOT NULL, note TEXT NOT NULL
+            );
+            INSERT INTO reviews VALUES (1, 'fictif', 'voyant', 'ok', '');
+        """)
+    with TestClient(create_app(tmp_path, db)) as client:
+        assert client.get("/reviews").json() == [{
+            "run_id": "fictif", "case_id": "voyant", "label": "ok", "note": "",
+            "created_at": None,
+        }]

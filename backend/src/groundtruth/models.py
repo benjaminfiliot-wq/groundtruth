@@ -109,9 +109,14 @@ class MutationAction(BaseModel, extra="forbid"):
         return self
 
 
+Provider = Literal["ollama", "openai", "stub"]
+
+
 class Mutation(BaseModel):
     id: str
     label: Literal["regression", "neutral"]
+    providers: list[Provider] | None = None
+    description: str = ""
     apply: MutationAction
 
 
@@ -147,14 +152,20 @@ class StubRule(BaseModel):
 
 class Target(BaseModel):
     name: str
-    provider: Literal["ollama", "openai", "stub"]
-    model: str
+    provider: Provider
+    model: str = ""
     base_url: str | None = None
     system_prompt: str = ""
     prompts: dict[str, str] = Field(default_factory=dict)
     options: dict[str, Any] = Field(default_factory=dict)
     stub_rules: dict[str, list[StubRule]] = Field(default_factory=dict)
     stub_default: dict[str, str] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def require_model(self):
+        if self.provider != "stub" and not self.model.strip():
+            raise ValueError("Le modèle est obligatoire pour ce fournisseur")
+        return self
 
 
 def read_yaml(path: Path):

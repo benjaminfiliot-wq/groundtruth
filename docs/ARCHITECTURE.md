@@ -146,7 +146,8 @@ stub_default:
   "baseline_latency_s": 41.2, "candidate_latency_s": 39.8,
   "cases": [{"case_id": "urg-vitre-effraction", "task": "triage_urgence", "critical": true,
              "baseline_rate": 1.0, "candidate_rate": 0.0, "status": "regressed", "flaky": false,
-             "failed_checks": ["json_field_equals"], "sample_output": "{\"urgent\": false}"}]
+             "failed_checks": ["json_field_equals"], "sample_output": "{\"urgent\": false}",
+             "baseline_output": "{\"urgent\": true}"}]
 }
 ```
 
@@ -164,6 +165,7 @@ Sortie JSON du banc :
                 "skipped": false, "skip_reason": null, "detection_time_s": 0.003, "regressed_cases": ["urg-vitre-effraction"]}]}
 ```
 Une mutation ignorée (`providers` ne contient pas le fournisseur de la cible) a `skipped: true` et n'entre dans aucune métrique.
+`detected` correspond à la décision `BLOCK` par défaut. L'option CLI `--include-warn` étend ce champ à `WARN`. Les deux blocs de métriques sont toujours calculés.
 
 ## 5. CLI (`uv run --project backend groundtruth ...`)
 
@@ -197,6 +199,8 @@ Code de sortie : 0 = PASS (ou WARN si `--fail-on block`), 1 = échec selon `--fa
 
 `status` ∈ `queued`, `running`, `done`, `error`. Stockage : SQLite (`GROUNDTRUTH_DB`, défaut `data/groundtruth.db`), Postgres en option. CORS autorisé pour `http://localhost:3000`.
 
+Dans la file de revue, la première raison applicable est retenue dans l'ordre `flaky`, `judge_failed`, `similarity_failed`, `regressed`. Les anciennes campagnes peuvent renvoyer `baseline_output: null` et les anciens avis `created_at: null`. Les champs `block` et `result` du benchmark valent `null` tant qu'aucun résultat n'est disponible.
+
 ## 7. Frontend (`frontend/`, Next.js + TypeScript + Tailwind)
 Pages : accueil (dernières campagnes, décision colorée, delta), détail d'une campagne (tableau des cas, filtres régressé/flaky/critique, sortie avant/après), packs (liste, cas), revue humaine (file des désaccords du juge, boutons ok/ko → `POST /reviews`), banc du détecteur (précision/rappel). Lit l'API via `NEXT_PUBLIC_GROUNDTRUTH_API` ; données fictives de démonstration si l'API ne répond pas.
 
@@ -214,7 +218,7 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 | Module | Responsable | État |
 |---|---|---|
 | Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
-| backend : moteur, CLI, API, tests | Codex via Orca | fait (§ 2 à 6) ; 30 tests pytest sous Python 3.12, campagnes stub sans Ollama |
+| backend : moteur, CLI, API, tests | Codex via Orca | fait (§ 2 à 6) ; 34 tests pytest sous Python 3.12, dont la persistance SQLite et les trois packs sans Ollama (35/35 cas, 7/7 régressions compatibles détectées, aucun faux positif) |
 | frontend : tableau de bord | T3 Code | à faire |
 | infra : compose, Terraform, CI | Hermes via Orca | à faire |
 | packs : 3 niches + mutations, cibles stub-v1 et k2-v1 | Claude Code | fait (branche packs-niches) : 35 cas, stub-v1 passe 35/35, chaque mutation « regression » casse au moins un cas (simulation) |

@@ -113,6 +113,7 @@ def compare(pack: DomainPack, baseline: Campaign, candidate: Campaign) -> dict:
             (True, False): "regressed", (False, True): "fixed",
         }[base_pass, cand_pass]
         sample = next((r for r in cand.repeats if not r.passed), cand.repeats[0])
+        baseline_sample = next((r for r in base.repeats if r.passed), base.repeats[0])
         cases.append({
             "case_id": case.id, "task": case.task, "critical": case.critical,
             "baseline_rate": float(base_rate), "candidate_rate": float(cand_rate),
@@ -121,6 +122,7 @@ def compare(pack: DomainPack, baseline: Campaign, candidate: Campaign) -> dict:
                 check.type for r in cand.repeats for check in r.checks if check.passed is False
             }),
             "sample_output": sample.output,
+            "baseline_output": baseline_sample.output,
         })
 
     regressions = [case for case in cases if case["status"] == "regressed"]
