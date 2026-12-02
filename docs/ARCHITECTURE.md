@@ -1,0 +1,199 @@
+# Architecture et contrats de Groundtruth
+
+> Contrat entre les modules. Toute modification d'un schéma ou d'une API se fait ici, dans le même commit que le code.
+
+Définition : *a model regression detection system that tests your AI whenever a prompt or model changes, catches quality drops, and alerts your team when something breaks.*
+
+Sources de conception : `D:\BENJA\Base_agence_IA_V4/V5_maj/V6_complete` (projet portfolio « Groundtruth » : évals, baseline, régression, alerte qualité ; métriques rappel/précision, erreurs critiques, détection de régression ; stack pytest, Ragas, Langfuse, GitHub Actions) et la stack de l'agence (Next.js, FastAPI, LangGraph, n8n, Postgres/pgvector, Qdrant, bge-m3, Langfuse, OpenTelemetry, Prometheus/Grafana, Docker Compose, Terraform).
+
+## 1. Vue d'ensemble
+
+```
+             changement de prompt / modèle (commit, PR, bouton du tableau de bord)
+                                   │
+                    ┌──────────────▼──────────────┐
+   packs/<niche>/ ─▶│  Moteur (backend/groundtruth)│◀─ targets/<version>.yaml
+                    │  campagne baseline+candidate │
+                    │  jury : contrôles + embed.   │──▶ Ollama (K2 Horizon, bge-m3)
+                    │        + juge LLM            │
+                    │  stats : McNemar, flaky      │
+                    └──────┬───────────────┬──────┘
+                           │ verdict       │ traces
+              ┌────────────▼───┐     ┌─────▼──────────────┐
+              │ API FastAPI    │     │ OpenTelemetry →    │
+              │ + SQLite/PG    │     │ Langfuse/Prometheus│
+              └───┬───────┬────┘     └────────────────────┘
+                  │       │
+     ┌────────────▼┐   ┌──▼──────────────────────────┐
+     │ Frontend    │   │ Alertes : webhook n8n,       │
+     │ Next.js     │   │ commentaire PR, statut CI    │
+     └─────────────┘   └─────────────────────────────┘
+```
+
+## 2. Domain Pack (`packs/<id>/`)
+
+```
+packs/artisans-btp/
+  pack.yaml          # métadonnées, tâches, seuils, règles PII
+  cases/*.yaml       # listes de cas (fusionnées dans l'ordre alphabétique)
+  mutations.yaml     # régressions injectées étiquetées (banc du détecteur)
+```
+
+`pack.yaml` :
+
+```yaml
+id: artisans-btp
+name: Artisans et BTP
+language: fr
+description: Prise de demandes, urgences, devis et réponses aux prospects d'artisans.
+tasks:
+  - id: triage_urgence
+    system: speed-to-lead          # bloc métier (voir § 2.1)
+    description: Classer une demande entrante (urgence, métier).
+    output: json                   # json | text
+    checks:                        # appliqués à tous les cas de la tâche
+      - {type: json_valid}
+thresholds:
+  min_case_pass_rate: 0.5          # un cas passe si ≥ 50 % de ses répétitions passent
+  max_pass_rate_drop: 0.05         # baisse globale tolérée
+  alpha: 0.05                      # seuil McNemar exact (unilatéral)
+  block_on_critical: true          # un cas critique régressé = BLOCK
+  judge_min_score: 3.5             # note mini du juge (1-5)
+pii_patterns: ['\b0[67](?:[ .]?\d{2}){4}\b', '[\w.+-]+@[\w-]+\.[\w.]+']
+```
+
+Cas (`cases/*.yaml`, une liste) :
+
+```yaml
+- id: urg-vitre-effraction
+  task: triage_urgence
+  input: "Bonjour, ma vitre est cassée, effraction cette nuit, je ne peux plus fermer."
+  critical: true
+  reference: '{"urgent": true, "metier": "vitrier"}'   # optionnel (similarité)
+  tags: [urgence, vitrier]
+  checks:
+    - {type: json_field_equals, path: urgent, value: true}
+```
+
+### 2.1 Blocs métier (champ `system`)
+`speed-to-lead`, `quoting`, `rag`, `receptionist`, `po-erp`, `reactivation`, `reviews`, ou toute autre valeur libre. Ce sont les 7 systèmes vendus par l'agence ; un pack en utilise autant qu'il veut.
+
+### 2.2 Types de contrôles
+
+| type | paramètres | réussite si |
+|---|---|---|
+| `json_valid` | – | la sortie (ou le premier bloc `{...}`) est un JSON valide |
+| `json_field_equals` | `path` (pointé : `a.b.0`), `value` | le champ vaut `value` |
+| `number_in_range` | `path`, `min`, `max` | le nombre est dans l'intervalle |
+| `contains_any` / `contains_all` | `values` (insensible à la casse) | au moins une / toutes présentes |
+| `not_contains` | `values` | aucune présente |
+| `regex` | `pattern` | la regex trouve une correspondance |
+| `max_length` | `chars` | longueur ≤ `chars` |
+| `no_pii` | – | aucun motif `pii_patterns` du pack |
+| `semantic_similarity` | `min` (cosinus) | similarité bge-m3 avec `reference` ≥ `min` ; **sauté** si Ollama absent |
+| `judge` | `rubric`, `min_score` (sinon seuil du pack) | note du juge LLM ≥ seuil ; **sauté** si aucun juge |
+
+Un contrôle sauté renvoie `passed: null` et ne compte ni pour ni contre.
+
+## 3. Cible testée (`targets/<nom>.yaml`)
+
+Une version du système IA = un modèle + ses prompts. La baseline et la candidate sont deux fichiers (ou le même fichier à deux commits : `git:<ref>:<chemin>`).
+
+```yaml
+name: triage-k2-v1
+provider: ollama            # ollama | openai (compatible : LiteLLM, FreeLLMAPI) | stub
+model: ifm/k2-horizon:3.7b
+base_url: http://localhost:11434
+system_prompt: |
+  Tu tries les demandes entrantes d'une entreprise. Réponds uniquement en JSON.
+prompts:                    # gabarit par tâche, {input} = texte du cas ; 'default' en repli
+  triage_urgence: |
+    Demande : {input}
+    Réponds {"urgent": true|false, "metier": "..."}.
+options: {num_ctx: 32768, temperature: 0.6, seed: 7}
+# provider stub : règles déterministes par tâche (CI sans GPU, démos instantanées)
+stub_rules:
+  triage_urgence:
+    - {if_any: [fuite, inond, effraction, cassé], then: '{"urgent": true}'}
+stub_default:
+  triage_urgence: '{"urgent": false}'
+```
+
+## 4. Moteur
+
+- **Campagne** : pour chaque cas × `repeats` (défaut 3), appeler la cible, appliquer les contrôles (tâche puis cas), mesurer la latence. Parallélisme par `--workers` (c'est là que le GPU change tout).
+- **Comparaison** (cas appariés baseline/candidate) : statut par cas `stable_pass`, `stable_fail`, `regressed` (passait, ne passe plus), `fixed` ; `flaky` si 0 < taux < 1 sur l'une des deux versions.
+- **McNemar exact unilatéral** : b = régressés, c = corrigés, p = P(X ≥ b | n = b + c, ½).
+- **Décision** :
+  - `BLOCK` si un cas critique régresse (et `block_on_critical`), ou si (Δ taux < −`max_pass_rate_drop` et p < `alpha`) ;
+  - `WARN` si au moins un cas régresse sans atteindre BLOCK ;
+  - `PASS` sinon.
+- **Alertes** : si décision ≠ PASS, POST JSON du verdict vers chaque URL de `GROUNDTRUTH_WEBHOOKS` (séparées par des virgules ; n8n en premier).
+
+### 4.1 Verdict (JSON, identique dans le CLI, l'API et le frontend)
+
+```json
+{
+  "decision": "BLOCK",
+  "reasons": ["cas critique régressé : urg-vitre-effraction"],
+  "baseline_pass_rate": 0.92, "candidate_pass_rate": 0.75, "delta": -0.17,
+  "p_value": 0.031, "regressed": 4, "fixed": 0, "critical_regressed": 1, "flaky": 2,
+  "baseline_latency_s": 41.2, "candidate_latency_s": 39.8,
+  "cases": [{"case_id": "urg-vitre-effraction", "task": "triage_urgence", "critical": true,
+             "baseline_rate": 1.0, "candidate_rate": 0.0, "status": "regressed", "flaky": false,
+             "failed_checks": ["json_field_equals"], "sample_output": "{\"urgent\": false}"}]
+}
+```
+
+### 4.2 Banc du détecteur (`groundtruth benchmark`)
+`mutations.yaml` du pack : liste `{id, label: regression|neutral, apply: {...}}` avec `apply` parmi `drop_prompt_line: <n>`, `replace_prompt: {from, to}`, `swap_model: <modèle>`, `set_option: {clé: valeur}`, `drop_stub_rule: {task, index}`, `noop_whitespace: true`. Pour chaque mutation : campagne candidate, prédiction = décision `BLOCK` (et `WARN` en variante). Sorties : précision, rappel, faux positifs, temps moyen de détection.
+
+## 5. CLI (`uv run --project backend groundtruth ...`)
+
+```
+groundtruth validate packs/<id>                       # vérifie un pack
+groundtruth run --pack packs/<id> --target targets/x.yaml [--repeats 3] [--workers 2] [--judge ifm/k2-horizon:3.7b]
+groundtruth compare --pack packs/<id> --baseline <cible|git:ref:chemin> --candidate <cible>
+                    [--repeats 3] [--out rapport.md] [--json verdict.json] [--fail-on block|warn]
+groundtruth benchmark --pack packs/<id> --target targets/x.yaml [--repeats 1]
+```
+Code de sortie : 0 = PASS (ou WARN si `--fail-on block`), 1 = échec selon `--fail-on`, 2 = erreur.
+
+## 6. API (FastAPI, `http://127.0.0.1:8100`)
+
+| Méthode | Chemin | Réponse |
+|---|---|---|
+| GET | `/health` | `{"status":"ok","ollama":true|false}` |
+| GET | `/packs` | `[{id,name,language,tasks:int,cases:int}]` |
+| GET | `/packs/{id}` | pack complet |
+| GET | `/targets` | `[{file,name,provider,model}]` |
+| POST | `/runs` | corps `{pack, baseline, candidate, repeats}` → `{id, status:"queued"}` |
+| GET | `/runs` | `[{id, created_at, pack, baseline, candidate, status, decision, delta}]` |
+| GET | `/runs/{id}` | `{id, status, created_at, finished_at, pack, baseline, candidate, verdict}` |
+| GET | `/runs/{id}/report.md` | rapport Markdown |
+| POST | `/reviews` | `{run_id, case_id, label: ok|ko, note}` (notes humaines, calibrage du juge) |
+
+`status` ∈ `queued`, `running`, `done`, `error`. Stockage : SQLite (`GROUNDTRUTH_DB`, défaut `data/groundtruth.db`), Postgres en option. CORS autorisé pour `http://localhost:3000`.
+
+## 7. Frontend (`frontend/`, Next.js + TypeScript + Tailwind)
+Pages : accueil (dernières campagnes, décision colorée, delta), détail d'une campagne (tableau des cas, filtres régressé/flaky/critique, sortie avant/après), packs (liste, cas), revue humaine (file des désaccords du juge, boutons ok/ko → `POST /reviews`), banc du détecteur (précision/rappel). Lit l'API via `NEXT_PUBLIC_GROUNDTRUTH_API` ; données fictives de démonstration si l'API ne répond pas.
+
+## 8. Infra (`infra/`)
+- `docker-compose.yml` : api, frontend, ollama (optionnel, profil `gpu`/`cpu`), webhook de test.
+- `infra/terraform/local` : fournisseur Docker (kreuzwerker/docker) qui reproduit la même pile sur la machine (démo `terraform apply`).
+- `infra/terraform/oci` (optionnel) : VM Oracle + règles 22/80/443, jamais appliqué sans accord.
+- CI GitHub Actions : tests backend (stub), build frontend, `terraform fmt -check` + `validate`, et **porte de régression** sur les PR qui touchent `targets/` ou `packs/` (compare la cible de la branche de base à celle de la PR avec le fournisseur stub, commente le verdict).
+
+## 9. Agents (LangGraph, phase 2)
+Concepteur de tests (génère des cas à partir du pack et de journaux anonymisés, dédoublonne par embeddings), analyste de causes (regroupe les échecs, relie au diff de prompt), garde-fou (injection dans les entrées, sorties en lecture seule), rapporteur (PR + n8n).
+
+## 10. État
+
+| Module | Responsable | État |
+|---|---|---|
+| Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
+| backend : moteur, CLI, API, tests | Codex via Orca | à faire |
+| frontend : tableau de bord | T3 Code | à faire |
+| infra : compose, Terraform, CI | Hermes via Orca | à faire |
+| packs : 3 niches + mutations | Claude Code | à faire |
+| agents LangGraph | phase 2 | à faire |
