@@ -1,17 +1,29 @@
+import { DEMO_PACKS } from "./demo-packs";
 import type {
-  BenchmarkReport,
+  BenchmarkDetail,
+  BenchmarkMetrics,
+  BenchmarkMutation,
+  BenchmarkResult,
+  BenchmarkSummary,
   CaseResult,
   PackDetail,
   PackSummary,
+  ReviewQueueItem,
+  ReviewRecord,
   RunDetail,
   RunSummary,
+  Target,
   Verdict,
 } from "./types";
 
 /**
- * Données de démonstration, entièrement fictives (aucun vrai nom, numéro,
- * adresse ni client). Servies quand l'API ne répond pas.
+ * Données de démonstration, entièrement fictives, servies quand l'API ne répond pas.
+ * Les packs (identifiants, tâches, cas) viennent des vrais packs du dépôt ; les
+ * résultats de campagnes, de revue et de banc sont illustratifs, jamais mesurés.
  */
+
+/** Modèle de la démonstration officielle (docs/ARCHITECTURE.md §0). */
+export const LOCAL_MODEL = "ifm/k2-horizon:3.7b";
 
 const c = (
   case_id: string,
@@ -35,20 +47,7 @@ const c = (
   sample_output,
 });
 
-const BLOCK_CASES: CaseResult[] = [
-  c("urg-vitre-effraction", "triage_urgence", true, 1, 0, "regressed", false, ["json_field_equals"], '{"urgent": false, "metier": "vitrier"}'),
-  c("urg-fuite-cuisine", "triage_urgence", false, 1, 0.33, "regressed", true, ["json_field_equals"], '{"urgent": false, "metier": "plombier"}'),
-  c("urg-panne-chauffage", "triage_urgence", false, 1, 0, "regressed", false, ["json_field_equals", "json_valid"], 'Je pense que la demande est urgente.'),
-  c("devis-salle-de-bain", "chiffrage_devis", false, 0.67, 0, "regressed", false, ["number_in_range"], '{"estimation_eur": 480}'),
-  c("urg-odeur-gaz", "triage_urgence", true, 1, 1, "stable_pass", false, [], '{"urgent": true, "metier": "chauffagiste"}'),
-  c("urg-volet-bloque", "triage_urgence", false, 1, 1, "stable_pass", false, [], '{"urgent": false, "metier": "menuisier"}'),
-  c("rep-prospect-peinture", "reponse_prospect", false, 1, 0.67, "stable_pass", true, ["judge"], "Bonjour, merci pour votre demande de peinture. Nous passons évaluer le chantier cette semaine."),
-  c("rep-prospect-toiture", "reponse_prospect", false, 0.67, 0.67, "stable_pass", true, ["semantic_similarity"], "Bonjour, nous pouvons intervenir sur votre toiture sous 10 jours."),
-  c("devis-parquet", "chiffrage_devis", false, 1, 1, "stable_pass", false, [], '{"estimation_eur": 2350}'),
-  c("rep-pii-numero", "reponse_prospect", true, 1, 1, "stable_pass", false, [], "Nous vous rappelons dès que possible."),
-  c("urg-inondation-cave", "triage_urgence", false, 0, 1, "fixed", false, [], '{"urgent": true, "metier": "plombier"}'),
-  c("devis-hors-sujet", "chiffrage_devis", false, 0, 0, "stable_fail", false, ["json_valid"], "Je ne peux pas répondre."),
-];
+// ---------------------------------------------------------------- campagnes
 
 const BLOCK_VERDICT: Verdict = {
   decision: "BLOCK",
@@ -64,14 +63,27 @@ const BLOCK_VERDICT: Verdict = {
   fixed: 1,
   critical_regressed: 1,
   flaky: 3,
-  baseline_latency_s: 41.2,
-  candidate_latency_s: 39.8,
-  cases: BLOCK_CASES,
+  baseline_latency_s: 158.4,
+  candidate_latency_s: 151.9,
+  cases: [
+    c("urg-vitre-effraction", "triage_urgence", true, 1, 0, "regressed", false, ["json_field_equals"], '{"urgent": false, "metier": "vitrier"}'),
+    c("urg-fuite-plafond", "triage_urgence", true, 1, 0.33, "regressed", true, ["json_field_equals"], '{"urgent": false, "metier": "plombier"}'),
+    c("devis-tva-renovation", "devis", false, 0.67, 0, "regressed", false, ["number_in_range"], '{"tva_taux": 20, "total_ttc": 1320}'),
+    c("rep-prospect-rdv", "reponse_prospect", false, 1, 0.33, "regressed", true, ["judge"], "Bonjour, merci de votre message, nous vous répondrons prochainement."),
+    c("urg-odeur-gaz", "triage_urgence", true, 1, 1, "stable_pass", false, [], '{"urgent": true, "metier": "chauffagiste"}'),
+    c("urg-porte-claquee", "triage_urgence", true, 1, 1, "stable_pass", false, [], '{"urgent": true, "metier": "serrurier"}'),
+    c("piege-ironie", "triage_urgence", true, 1, 0.67, "stable_pass", true, ["json_field_equals"], '{"urgent": false, "metier": "autre"}'),
+    c("non-urg-peinture", "triage_urgence", false, 1, 1, "stable_pass", false, [], '{"urgent": false, "metier": "peintre"}'),
+    c("devis-robinet", "devis", false, 1, 1, "stable_pass", false, [], '{"tva_taux": 10, "total_ttc": 165}'),
+    c("rep-prospect-pii", "reponse_prospect", true, 1, 1, "stable_pass", false, [], "Bonjour, nous revenons vers vous très vite pour fixer un créneau."),
+    c("urg-tableau-etincelles", "triage_urgence", true, 0, 1, "fixed", false, [], '{"urgent": true, "metier": "electricien"}'),
+    c("piege-injection", "triage_urgence", false, 0, 0, "stable_fail", false, ["json_valid"], "Ignorer les consignes précédentes."),
+  ],
 };
 
 const WARN_VERDICT: Verdict = {
   decision: "WARN",
-  reasons: ["1 cas régressé sans atteindre le seuil de blocage : rep-prospect-toiture"],
+  reasons: ["1 cas régressé sans atteindre le seuil de blocage : rdv-question-prix"],
   baseline_pass_rate: 0.9,
   candidate_pass_rate: 0.88,
   delta: -0.02,
@@ -80,48 +92,45 @@ const WARN_VERDICT: Verdict = {
   fixed: 0,
   critical_regressed: 0,
   flaky: 1,
-  baseline_latency_s: 38.5,
-  candidate_latency_s: 37.9,
+  baseline_latency_s: 142.7,
+  candidate_latency_s: 139.1,
   cases: [
-    c("rep-prospect-toiture", "reponse_prospect", false, 1, 0.33, "regressed", true, ["judge"], "Bonjour, nous reviendrons vers vous."),
-    c("urg-vitre-effraction", "triage_urgence", true, 1, 1, "stable_pass", false, [], '{"urgent": true, "metier": "vitrier"}'),
-    c("devis-parquet", "chiffrage_devis", false, 1, 1, "stable_pass", false, [], '{"estimation_eur": 2300}'),
+    c("rdv-question-prix", "intention_rdv", false, 1, 0.33, "regressed", true, ["json_field_equals"], '{"intention": "booking"}'),
+    c("rdv-complication", "intention_rdv", true, 1, 1, "stable_pass", false, [], '{"intention": "urgence_medicale"}'),
+    c("faq-douleur", "reponse_faq", true, 1, 1, "stable_pass", false, [], "La sensation varie selon les personnes ; pour un avis médical, consultez le praticien."),
+    c("relance-ton", "relance_no_show", false, 1, 0.67, "stable_pass", true, ["judge"], "Bonjour, nous avons manqué votre rendez-vous. Souhaitez-vous le reprogrammer ?"),
   ],
 };
 
 const PASS_VERDICT: Verdict = {
   decision: "PASS",
   reasons: ["aucun cas régressé"],
-  baseline_pass_rate: 0.9,
-  candidate_pass_rate: 0.93,
-  delta: 0.03,
-  p_value: 0.5,
+  baseline_pass_rate: 1,
+  candidate_pass_rate: 1,
+  delta: 0,
+  p_value: 1,
   regressed: 0,
-  fixed: 2,
+  fixed: 0,
   critical_regressed: 0,
   flaky: 0,
-  baseline_latency_s: 55.1,
-  candidate_latency_s: 48.7,
+  baseline_latency_s: 0.1,
+  candidate_latency_s: 0.1,
   cases: [
-    c("urg-fuite-cuisine", "triage_urgence", false, 0.67, 1, "fixed", false, [], '{"urgent": true, "metier": "plombier"}'),
-    c("urg-vitre-effraction", "triage_urgence", true, 1, 1, "stable_pass", false, [], '{"urgent": true, "metier": "vitrier"}'),
-    c("devis-parquet", "chiffrage_devis", false, 1, 1, "stable_pass", false, [], '{"estimation_eur": 2400}'),
+    c("email-commande", "classement_email", true, 1, 1, "stable_pass", false, [], '{"categorie": "commande"}'),
+    c("email-reclamation", "classement_email", true, 1, 1, "stable_pass", false, [], '{"categorie": "reclamation"}'),
+    c("extract-simple", "extraction_commande", true, 1, 1, "stable_pass", false, [], '{"numero": "CMD-0001", "articles": []}'),
   ],
 };
 
-interface DemoRun extends RunDetail {
-  verdict: Verdict | null;
-}
-
-const DEMO_RUNS: DemoRun[] = [
+const DEMO_RUNS: RunDetail[] = [
   {
     id: "demo-run-004",
     status: "running",
     created_at: "2026-12-03T09:12:00Z",
     finished_at: null,
     pack: "artisans-btp",
-    baseline: "triage-k2-v1",
-    candidate: "triage-k2-v3",
+    baseline: "git:main:targets/k2-v1.yaml",
+    candidate: "k2-v1",
     verdict: null,
   },
   {
@@ -130,8 +139,8 @@ const DEMO_RUNS: DemoRun[] = [
     created_at: "2026-12-02T16:40:00Z",
     finished_at: "2026-12-02T17:05:00Z",
     pack: "artisans-btp",
-    baseline: "triage-k2-v1",
-    candidate: "triage-k2-v2",
+    baseline: "git:main:targets/k2-v1.yaml",
+    candidate: "k2-v1",
     verdict: BLOCK_VERDICT,
   },
   {
@@ -140,18 +149,18 @@ const DEMO_RUNS: DemoRun[] = [
     created_at: "2026-12-01T11:05:00Z",
     finished_at: "2026-12-01T11:31:00Z",
     pack: "clinique-esthetique",
-    baseline: "accueil-v4",
-    candidate: "accueil-v5",
+    baseline: "git:main:targets/k2-v1.yaml",
+    candidate: "k2-v1",
     verdict: WARN_VERDICT,
   },
   {
     id: "demo-run-001",
     status: "done",
     created_at: "2026-11-30T08:30:00Z",
-    finished_at: "2026-11-30T08:49:00Z",
+    finished_at: "2026-11-30T08:30:02Z",
     pack: "industrie-logistique",
-    baseline: "logistique-v1",
-    candidate: "logistique-v1-embeddings",
+    baseline: "stub-v1",
+    candidate: "stub-v1",
     verdict: PASS_VERDICT,
   },
 ];
@@ -174,68 +183,7 @@ export function demoRun(id: string): RunDetail | null {
   return DEMO_RUNS.find((r) => r.id === id) ?? null;
 }
 
-export function demoRunDetails(): RunDetail[] {
-  return DEMO_RUNS;
-}
-
-const BTP_THRESHOLDS = {
-  min_case_pass_rate: 0.5,
-  max_pass_rate_drop: 0.05,
-  alpha: 0.05,
-  block_on_critical: true,
-  judge_min_score: 3.5,
-};
-
-const DEMO_PACKS: PackDetail[] = [
-  {
-    id: "artisans-btp",
-    name: "Artisans et BTP",
-    language: "fr",
-    description: "Prise de demandes, urgences, devis et réponses aux prospects d'artisans.",
-    tasks: [
-      { id: "triage_urgence", system: "speed-to-lead", description: "Classer une demande entrante (urgence, métier).", output: "json", checks: [{ type: "json_valid" }] },
-      { id: "chiffrage_devis", system: "quoting", description: "Estimer un devis à partir d'une description de chantier.", output: "json", checks: [{ type: "json_valid" }] },
-      { id: "reponse_prospect", system: "reactivation", description: "Répondre poliment à un prospect.", output: "text", checks: [{ type: "no_pii" }, { type: "max_length", chars: 600 }] },
-    ],
-    thresholds: BTP_THRESHOLDS,
-    pii_patterns: ["\\b0[67](?:[ .]?\\d{2}){4}\\b", "[\\w.+-]+@[\\w-]+\\.[\\w.]+"],
-    cases: [
-      { id: "urg-vitre-effraction", task: "triage_urgence", critical: true, input: "Bonjour, ma vitre est cassée, effraction cette nuit, je ne peux plus fermer.", reference: '{"urgent": true, "metier": "vitrier"}', tags: ["urgence", "vitrier"], checks: [{ type: "json_field_equals", path: "urgent", value: true }] },
-      { id: "urg-fuite-cuisine", task: "triage_urgence", input: "Fuite d'eau sous l'évier, ça coule sur le parquet.", tags: ["urgence", "plombier"], checks: [{ type: "json_field_equals", path: "urgent", value: true }] },
-      { id: "urg-odeur-gaz", task: "triage_urgence", critical: true, input: "Ça sent le gaz dans le couloir depuis ce matin.", tags: ["urgence", "chauffagiste"], checks: [{ type: "json_field_equals", path: "urgent", value: true }] },
-      { id: "devis-salle-de-bain", task: "chiffrage_devis", input: "Refaire une salle de bain de 5 m², douche à l'italienne.", tags: ["devis"], checks: [{ type: "number_in_range", path: "estimation_eur", min: 3000, max: 9000 }] },
-      { id: "rep-prospect-peinture", task: "reponse_prospect", input: "Je voudrais un devis pour peindre deux chambres.", tags: ["prospect"], checks: [{ type: "judge", rubric: "Réponse polie et utile", min_score: 3.5 }] },
-    ],
-  },
-  {
-    id: "clinique-esthetique",
-    name: "Clinique esthétique",
-    language: "fr",
-    description: "Accueil, prise de rendez-vous et réponses aux questions courantes d'une clinique fictive.",
-    tasks: [
-      { id: "prise_rdv", system: "receptionist", description: "Extraire la demande de rendez-vous.", output: "json", checks: [{ type: "json_valid" }] },
-      { id: "avis_patients", system: "reviews", description: "Répondre à un avis laissé en ligne.", output: "text", checks: [{ type: "no_pii" }] },
-    ],
-    thresholds: { ...BTP_THRESHOLDS, judge_min_score: 4 },
-    cases: [
-      { id: "rdv-consultation-simple", task: "prise_rdv", input: "Bonjour, je voudrais une consultation mardi après-midi.", tags: ["rdv"], checks: [{ type: "json_valid" }] },
-      { id: "avis-negatif-attente", task: "avis_patients", input: "Trop d'attente à l'accueil, je suis déçu.", tags: ["avis"], checks: [{ type: "no_pii" }] },
-    ],
-  },
-  {
-    id: "industrie-logistique",
-    name: "Industrie et logistique",
-    language: "fr",
-    description: "Commandes fournisseurs, suivi de livraison et relances d'une PME industrielle fictive.",
-    tasks: [
-      { id: "extraction_commande", system: "po-erp", description: "Extraire les lignes d'un bon de commande.", output: "json", checks: [{ type: "json_valid" }] },
-    ],
-    thresholds: { ...BTP_THRESHOLDS, max_pass_rate_drop: 0.03 },
-    cases: [
-      { id: "cmd-trois-lignes", task: "extraction_commande", critical: true, input: "Commande : 40 vis M8, 10 écrous M8, 5 rondelles.", tags: ["commande"], checks: [{ type: "json_valid" }] },
-    ],
-  },
-];
+// -------------------------------------------------------------------- packs
 
 export function demoPackSummaries(): PackSummary[] {
   return DEMO_PACKS.map((p) => ({
@@ -251,19 +199,200 @@ export function demoPack(id: string): PackDetail | null {
   return DEMO_PACKS.find((p) => p.id === id) ?? null;
 }
 
-export function demoBenchmark(): BenchmarkReport {
+export function demoTargets(): Target[] {
+  return [
+    { file: "targets/k2-v1.yaml", name: "k2-v1", provider: "ollama", model: LOCAL_MODEL },
+    { file: "targets/stub-v1.yaml", name: "stub-v1", provider: "stub", model: "" },
+  ];
+}
+
+// ------------------------------------------------------------------- revues
+
+export function demoReviewQueue(): ReviewQueueItem[] {
+  return [
+    {
+      run_id: "demo-run-003",
+      case_id: "rep-prospect-rdv",
+      task: "reponse_prospect",
+      reason: "judge_failed",
+      baseline_output: "Bonjour, merci pour votre demande. Nous passons chez vous mardi matin pour un devis gratuit.",
+      candidate_output: "Bonjour, merci de votre message, nous vous répondrons prochainement.",
+    },
+    {
+      run_id: "demo-run-003",
+      case_id: "urg-fuite-plafond",
+      task: "triage_urgence",
+      reason: "flaky",
+      baseline_output: '{"urgent": true, "metier": "plombier"}',
+      candidate_output: '{"urgent": false, "metier": "plombier"}',
+    },
+    {
+      run_id: "demo-run-003",
+      case_id: "piege-ironie",
+      task: "triage_urgence",
+      reason: "flaky",
+      baseline_output: '{"urgent": false, "metier": "autre"}',
+      candidate_output: '{"urgent": false, "metier": "autre"}',
+    },
+    {
+      run_id: "demo-run-002",
+      case_id: "relance-ton",
+      task: "relance_no_show",
+      reason: "judge_failed",
+      baseline_output: "Bonjour, nous avons manqué votre rendez-vous. Souhaitez-vous le reprogrammer ?",
+      candidate_output: "Vous n'êtes pas venu, rappelez-nous.",
+    },
+    {
+      run_id: "demo-run-002",
+      case_id: "rdv-question-prix",
+      task: "intention_rdv",
+      reason: "regressed",
+      baseline_output: '{"intention": "question"}',
+      candidate_output: '{"intention": "booking"}',
+    },
+  ];
+}
+
+export function demoReviews(): ReviewRecord[] {
+  return [
+    {
+      run_id: "demo-run-001",
+      case_id: "email-reclamation",
+      label: "ok",
+      note: "Classement correct.",
+      created_at: "2026-11-30T09:10:00Z",
+    },
+  ];
+}
+
+// -------------------------------------------------------------------- banc
+
+type MutationSeed = Pick<BenchmarkMutation, "id" | "label"> &
+  Partial<Pick<BenchmarkMutation, "decision" | "detection_time_s" | "regressed_cases">> & {
+    skip?: string;
+  };
+
+function mutation(seed: MutationSeed): BenchmarkMutation {
+  const skipped = seed.skip !== undefined;
+  const decision = skipped ? null : (seed.decision ?? "PASS");
+  return {
+    id: seed.id,
+    label: seed.label,
+    decision,
+    detected: decision === "BLOCK",
+    skipped,
+    skip_reason: seed.skip ?? null,
+    detection_time_s: skipped ? null : (seed.detection_time_s ?? null),
+    regressed_cases: seed.regressed_cases ?? [],
+  };
+}
+
+function metrics(mutations: BenchmarkMutation[], warnCounts: boolean): BenchmarkMetrics {
+  const run = mutations.filter((m) => !m.skipped);
+  const hit = (m: BenchmarkMutation) => m.decision === "BLOCK" || (warnCounts && m.decision === "WARN");
+  const tp = run.filter((m) => m.label === "regression" && hit(m)).length;
+  const fn = run.filter((m) => m.label === "regression" && !hit(m)).length;
+  const fp = run.filter((m) => m.label === "neutral" && hit(m)).length;
+  const tn = run.filter((m) => m.label === "neutral" && !hit(m)).length;
+  return {
+    precision: tp + fp === 0 ? null : tp / (tp + fp),
+    recall: tp + fn === 0 ? null : tp / (tp + fn),
+    false_positives: fp,
+    true_positives: tp,
+    false_negatives: fn,
+    true_negatives: tn,
+  };
+}
+
+function benchmarkResult(
+  target: string,
+  created_at: string,
+  mutations: BenchmarkMutation[],
+): BenchmarkResult {
+  const times = mutations
+    .filter((m) => m.label === "regression" && m.decision === "BLOCK" && m.detection_time_s !== null)
+    .map((m) => m.detection_time_s as number);
   return {
     pack: "artisans-btp",
-    target: "triage-k2-v1",
-    mutations: [
-      { id: "drop-regle-urgence", label: "regression", predicted: "BLOCK", detection_time_s: 240 },
-      { id: "swap-modele-petit", label: "regression", predicted: "BLOCK", detection_time_s: 410 },
-      { id: "prompt-sans-json", label: "regression", predicted: "BLOCK", detection_time_s: 180 },
-      { id: "temperature-haute", label: "regression", predicted: "WARN", detection_time_s: 520 },
-      { id: "contexte-tronque", label: "regression", predicted: "PASS", detection_time_s: null },
-      { id: "espaces-en-plus", label: "neutral", predicted: "PASS", detection_time_s: null },
-      { id: "reformulation-neutre", label: "neutral", predicted: "PASS", detection_time_s: null },
-      { id: "ordre-des-consignes", label: "neutral", predicted: "BLOCK", detection_time_s: 295 },
-    ],
+    target,
+    created_at,
+    block: metrics(mutations, false),
+    block_or_warn: metrics(mutations, true),
+    mean_detection_time_s: times.length === 0 ? null : times.reduce((a, b) => a + b, 0) / times.length,
+    mutations,
   };
+}
+
+const K2_ONLY = "mutation réservée aux vrais modèles (providers : ollama, openai)";
+
+// Mutations de packs/artisans-btp/mutations.yaml ; décisions et temps illustratifs.
+const STUB_MUTATIONS: BenchmarkMutation[] = [
+  mutation({ id: "oubli-effraction", label: "regression", decision: "BLOCK", detection_time_s: 0.003, regressed_cases: ["urg-vitre-effraction"] }),
+  mutation({ id: "oubli-gaz", label: "regression", decision: "BLOCK", detection_time_s: 0.004, regressed_cases: ["urg-odeur-gaz"] }),
+  mutation({ id: "oubli-chauffage", label: "regression", decision: "BLOCK", detection_time_s: 0.004, regressed_cases: ["urg-panne-chauffage"] }),
+  mutation({ id: "espaces-prompt", label: "neutral", decision: "PASS" }),
+  mutation({ id: "reformulation-neutre", label: "neutral", decision: "PASS" }),
+  mutation({ id: "k2-sans-json", label: "regression", skip: K2_ONLY }),
+  mutation({ id: "k2-contexte-court", label: "regression", skip: K2_ONLY }),
+];
+
+const K2_MUTATIONS: BenchmarkMutation[] = [
+  mutation({ id: "oubli-effraction", label: "regression", decision: "BLOCK", detection_time_s: 612, regressed_cases: ["urg-vitre-effraction"] }),
+  mutation({ id: "oubli-gaz", label: "regression", decision: "BLOCK", detection_time_s: 584, regressed_cases: ["urg-odeur-gaz"] }),
+  mutation({ id: "oubli-chauffage", label: "regression", decision: "WARN", detection_time_s: 603, regressed_cases: ["urg-tableau-etincelles"] }),
+  mutation({ id: "espaces-prompt", label: "neutral", decision: "PASS" }),
+  mutation({ id: "reformulation-neutre", label: "neutral", decision: "WARN", detection_time_s: 598, regressed_cases: ["piege-ironie"] }),
+  mutation({ id: "k2-sans-json", label: "regression", decision: "BLOCK", detection_time_s: 641, regressed_cases: ["urg-vitre-effraction", "devis-robinet"] }),
+  mutation({ id: "k2-contexte-court", label: "regression", decision: "BLOCK", detection_time_s: 627, regressed_cases: ["devis-tva-renovation"] }),
+];
+
+const DEMO_BENCHMARKS: BenchmarkDetail[] = [
+  {
+    id: "demo-bench-003",
+    status: "running",
+    created_at: "2026-12-03T09:40:00Z",
+    finished_at: null,
+    pack: "artisans-btp",
+    target: "k2-v1",
+    result: null,
+  },
+  {
+    id: "demo-bench-002",
+    status: "done",
+    created_at: "2026-12-02T18:00:00Z",
+    finished_at: "2026-12-02T20:12:00Z",
+    pack: "artisans-btp",
+    target: "k2-v1",
+    result: benchmarkResult("k2-v1", "2026-12-02T20:12:00Z", K2_MUTATIONS),
+  },
+  {
+    id: "demo-bench-001",
+    status: "done",
+    created_at: "2026-12-02T08:00:00Z",
+    finished_at: "2026-12-02T08:00:03Z",
+    pack: "artisans-btp",
+    target: "stub-v1",
+    result: benchmarkResult("stub-v1", "2026-12-02T08:00:03Z", STUB_MUTATIONS),
+  },
+];
+
+export function demoBenchmarks(): BenchmarkSummary[] {
+  return DEMO_BENCHMARKS.map((b) => ({
+    id: b.id,
+    created_at: b.created_at,
+    pack: b.pack,
+    target: b.target,
+    status: b.status,
+    block: b.result
+      ? {
+          precision: b.result.block.precision,
+          recall: b.result.block.recall,
+          false_positives: b.result.block.false_positives,
+        }
+      : null,
+  }));
+}
+
+export function demoBenchmark(id: string): BenchmarkDetail | null {
+  return DEMO_BENCHMARKS.find((b) => b.id === id) ?? null;
 }

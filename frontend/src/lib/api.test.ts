@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, apiBaseUrl, ApiError, DEFAULT_API_URL, loadOrDemo } from "./api";
-import { demoRun, demoRuns } from "./demo";
+import { demoBenchmark, demoBenchmarks, demoReviewQueue, demoReviews, demoRun, demoRuns } from "./demo";
 import type { RunSummary, Verdict } from "./types";
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -70,6 +70,37 @@ describe("client typé", () => {
       candidate: "b",
       repeats: 3,
     });
+  });
+
+  it("GET /reviews/queue et GET /reviews", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(demoReviewQueue()));
+    const queue = await api.reviewQueue();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:8100/reviews/queue");
+    expect(queue[0]).toHaveProperty("candidate_output");
+    fetchMock.mockResolvedValueOnce(jsonResponse(demoReviews()));
+    await api.reviews();
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://127.0.0.1:8100/reviews");
+  });
+
+  it("GET /benchmarks et GET /benchmarks/{id}", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(demoBenchmarks()));
+    await api.benchmarks();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:8100/benchmarks");
+    fetchMock.mockResolvedValueOnce(jsonResponse(demoBenchmark("demo-bench-001")));
+    const detail = await api.benchmark("demo-bench-001");
+    expect(fetchMock.mock.calls[1]?.[0]).toBe("http://127.0.0.1:8100/benchmarks/demo-bench-001");
+    expect(detail.result?.block).toHaveProperty("precision");
+    expect(detail.result?.block_or_warn).toHaveProperty("recall");
+  });
+
+  it("POST /benchmarks envoie {pack, target, repeats}", async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ id: "b1", status: "queued" }));
+    const created = await api.createBenchmark({ pack: "artisans-btp", target: "targets/k2-v1.yaml", repeats: 1 });
+    expect(created).toEqual({ id: "b1", status: "queued" });
+    const [url, init] = fetchMock.mock.calls[0]!;
+    expect(url).toBe("http://127.0.0.1:8100/benchmarks");
+    expect(init?.method).toBe("POST");
+    expect(JSON.parse(String(init?.body))).toEqual({ pack: "artisans-btp", target: "targets/k2-v1.yaml", repeats: 1 });
   });
 
   it("construit l'URL du rapport Markdown", () => {

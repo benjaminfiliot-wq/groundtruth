@@ -153,19 +153,84 @@ export interface ReviewInput {
   note: string;
 }
 
-/**
- * Banc du détecteur (§4.2). Le contrat ne définit pas encore d'endpoint pour ces
- * résultats : forme provisoire côté frontend, alimentée par des données de démo.
- */
+/** GET /reviews/queue : cas à revoir (sans ceux déjà notés). */
+export type ReviewReason = "flaky" | "judge_failed" | "similarity_failed" | "regressed";
+
+export interface ReviewQueueItem {
+  run_id: string;
+  case_id: string;
+  task: string;
+  reason: ReviewReason;
+  baseline_output: string;
+  candidate_output: string;
+}
+
+/** GET /reviews */
+export interface ReviewRecord {
+  run_id: string;
+  case_id: string;
+  label: ReviewLabel;
+  note: string;
+  created_at: string;
+}
+
+/** Banc du détecteur (§4.2 et §6). */
+export interface BenchmarkMetrics {
+  precision: number | null;
+  recall: number | null;
+  false_positives: number;
+  true_positives: number;
+  false_negatives: number;
+  true_negatives: number;
+}
+
 export interface BenchmarkMutation {
   id: string;
   label: "regression" | "neutral";
-  predicted: Decision;
+  /** null quand la mutation est ignorée. */
+  decision: Decision | null;
+  detected: boolean;
+  skipped: boolean;
+  skip_reason: string | null;
   detection_time_s: number | null;
+  regressed_cases: string[];
 }
 
-export interface BenchmarkReport {
+/** Sortie JSON du banc (§4.2). */
+export interface BenchmarkResult {
   pack: string;
   target: string;
+  created_at: string;
+  block: BenchmarkMetrics;
+  block_or_warn: BenchmarkMetrics;
+  mean_detection_time_s: number | null;
   mutations: BenchmarkMutation[];
+}
+
+/** POST /benchmarks (corps) */
+export interface BenchmarkRequest {
+  pack: string;
+  target: string;
+  repeats: number;
+}
+
+/** GET /benchmarks */
+export interface BenchmarkSummary {
+  id: string;
+  created_at: string;
+  pack: string;
+  target: string;
+  status: RunStatus;
+  block: Pick<BenchmarkMetrics, "precision" | "recall" | "false_positives"> | null;
+}
+
+/** GET /benchmarks/{id} */
+export interface BenchmarkDetail {
+  id: string;
+  status: RunStatus;
+  created_at: string;
+  finished_at: string | null;
+  pack: string;
+  target: string;
+  result: BenchmarkResult | null;
 }

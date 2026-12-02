@@ -1,4 +1,11 @@
-import type { BenchmarkMutation, CaseResult, CaseStatus, Decision, RunStatus } from "./types";
+import type {
+  BenchmarkMutation,
+  CaseResult,
+  CaseStatus,
+  Decision,
+  ReviewReason,
+  RunStatus,
+} from "./types";
 
 /** Calculs d'affichage purs (testés dans verdict.test.ts). */
 
@@ -120,23 +127,12 @@ export function sortCases(cases: CaseResult[]): CaseResult[] {
   return [...cases].sort((a, b) => rank(a) - rank(b) || a.case_id.localeCompare(b.case_id));
 }
 
-/**
- * Convention frontend (pas de contrat d'API pour la file de revue) : un cas est
- * « à revoir » quand le juge ou la similarité sémantique est en cause, ou quand
- * le cas est instable : l'avis automatique n'est pas fiable sans regard humain.
- */
-const JUDGE_CHECKS = ["judge", "semantic_similarity"];
-
-export function needsReview(c: CaseResult): boolean {
-  return c.flaky || c.failed_checks.some((check) => JUDGE_CHECKS.includes(check));
-}
-
-export function reviewReason(c: CaseResult): string {
-  const judged = c.failed_checks.filter((check) => JUDGE_CHECKS.includes(check));
-  if (judged.length > 0 && c.flaky) return `Juge en échec (${judged.join(", ")}) et cas instable`;
-  if (judged.length > 0) return `Désaccord possible du juge (${judged.join(", ")})`;
-  return "Cas instable : résultat variable d'une répétition à l'autre";
-}
+export const REVIEW_REASON_LABELS: Record<ReviewReason, string> = {
+  flaky: "Cas instable : résultat variable d'une répétition à l'autre",
+  judge_failed: "Le juge LLM a noté la sortie sous le seuil : à confirmer",
+  similarity_failed: "Similarité sémantique sous le seuil : à confirmer",
+  regressed: "Cas régressé : la candidate échoue là où la baseline réussissait",
+};
 
 /** Synthèse chiffrée courte, ex. « 4 régressés · 1 critique · 2 instables ». */
 export function summarizeCounts(v: {
@@ -154,45 +150,43 @@ export function summarizeCounts(v: {
   ].join(" · ");
 }
 
-export interface BenchmarkMetrics {
-  /** Régressions détectées / régressions injectées. null si aucune régression. */
-  recall: number | null;
-  /** Détections justes / toutes les détections. null si rien n'a été détecté. */
-  precision: number | null;
-  truePositives: number;
-  falsePositives: number;
-  falseNegatives: number;
-  /** Temps moyen de détection sur les vrais positifs (secondes) ; null si aucun. */
-  meanDetectionTimeS: number | null;
+export type BenchmarkVariant = "block" | "block_or_warn";
+
+export const VARIANT_LABELS: Record<BenchmarkVariant, string> = {
+  block: "BLOCK seul",
+  block_or_warn: "BLOCK ou WARN",
+};
+
+export type MutationOutcome = "detected" | "missed" | "false_positive" | "correct" | "skipped";
+
+export const OUTCOME_LABELS: Record<MutationOutcome, string> = {
+  detected: "Détectée",
+  missed: "Manquée",
+  false_positive: "Faux positif",
+  correct: "Correct",
+  skipped: "Ignorée",
+};
+
+/** Une mutation est « détectée » si la décision est BLOCK (ou WARN pour la variante large). */
+export function isDetected(m: Pick<BenchmarkMutation, "decision">, variant: BenchmarkVariant): boolean {
+  return m.decision === "BLOCK" || (variant === "block_or_warn" && m.decision === "WARN");
 }
 
-/**
- * Métriques du banc du détecteur (§4.2). Prédiction « détecté » = BLOCK, ou
- * BLOCK ou WARN quand `warnCounts` est vrai (variante du contrat).
- */
-export function benchmarkMetrics(
-  mutations: BenchmarkMutation[],
-  warnCounts = false,
-): BenchmarkMetrics {
-  const detected = (m: BenchmarkMutation) =>
-    m.predicted === "BLOCK" || (warnCounts && m.predicted === "WARN");
-  const regressions = mutations.filter((m) => m.label === "regression");
-  const neutrals = mutations.filter((m) => m.label === "neutral");
-  const tp = regressions.filter(detected);
-  const truePositives = tp.length;
-  const falsePositives = neutrals.filter(detected).length;
-  const times = tp.flatMap((m) => (m.detection_time_s === null ? [] : [m.detection_time_s]));
-  return {
-    recall: regressions.length === 0 ? null : truePositives / regressions.length,
-    precision:
-      truePositives + falsePositives === 0 ? null : truePositives / (truePositives + falsePositives),
-    truePositives,
-    falsePositives,
-    falseNegatives: regressions.length - truePositives,
-    meanDetectionTimeS: times.length === 0 ? null : times.reduce((a, b) => a + b, 0) / times.length,
-  };
+export function mutationOutcome(m: BenchmarkMutation, variant: BenchmarkVariant): MutationOutcome {
+  if (m.skipped) return "skipped";
+  const detected = isDetected(m, variant);
+  if (m.label === "regression") return detected ? "detected" : "missed";
+  return detected ? "false_positive" : "correct";
+}
+
+export function isBadOutcome(outcome: MutationOutcome): boolean {
+  return outcome === "missed" || outcome === "false_positive";
 }
 
 export function formatOptionalRate(rate: number | null): string {
   return rate === null ? "n/a" : formatRate(rate);
+}
+
+export function formatOptionalLatency(seconds: number | null): string {
+  return seconds === null ? "n/a" : formatLatency(seconds);
 }

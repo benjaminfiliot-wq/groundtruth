@@ -1,8 +1,13 @@
 import type {
+  BenchmarkDetail,
+  BenchmarkRequest,
+  BenchmarkSummary,
   Health,
   PackDetail,
   PackSummary,
   ReviewInput,
+  ReviewQueueItem,
+  ReviewRecord,
   RunCreated,
   RunDetail,
   RunRequest,
@@ -69,6 +74,16 @@ export const api = {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(review),
+    }),
+  reviewQueue: () => request<ReviewQueueItem[]>("/reviews/queue"),
+  reviews: () => request<ReviewRecord[]>("/reviews"),
+  benchmarks: () => request<BenchmarkSummary[]>("/benchmarks"),
+  benchmark: (id: string) => request<BenchmarkDetail>(`/benchmarks/${seg(id)}`),
+  createBenchmark: (body: BenchmarkRequest) =>
+    request<RunCreated>("/benchmarks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
     }),
 };
 

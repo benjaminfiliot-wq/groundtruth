@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { demoBenchmark, demoRun } from "./demo";
-import { buildReviewQueue } from "./reviews";
+import {
+  demoBenchmark,
+  demoPackSummaries,
+  demoReviewQueue,
+  demoRun,
+  demoTargets,
+  LOCAL_MODEL,
+} from "./demo";
 import type { CaseResult } from "./types";
 import {
-  benchmarkMetrics,
   decisionStyle,
   deltaTone,
   filterCases,
@@ -11,8 +16,12 @@ import {
   formatLatency,
   formatPValue,
   formatRate,
-  needsReview,
+  formatOptionalLatency,
+  formatOptionalRate,
+  isDetected,
+  mutationOutcome,
   NO_FILTERS,
+  REVIEW_REASON_LABELS,
   sortCases,
   summarizeCounts,
 } from "./verdict";
@@ -93,7 +102,9 @@ describe("filtres des cas", () => {
 
   it("cumule les filtres (ET)", () => {
     const rows = filterCases(cases, { regressed: true, flaky: false, critical: true });
-    expect(rows.map((c) => c.case_id)).toEqual(["urg-vitre-effraction"]);
+    expect(rows.map((c) => c.case_id).sort()).toEqual(["urg-fuite-plafond", "urg-vitre-effraction"]);
+    const unstable = filterCases(cases, { regressed: true, flaky: true, critical: true });
+    expect(unstable.map((c) => c.case_id)).toEqual(["urg-fuite-plafond"]);
   });
 
   it("trie régressés et critiques en premier", () => {
@@ -107,51 +118,74 @@ describe("filtres des cas", () => {
 });
 
 describe("revue humaine", () => {
-  it("un cas est à revoir s'il est instable ou si le juge/la similarité est en cause", () => {
-    expect(needsReview(make({ flaky: true }))).toBe(true);
-    expect(needsReview(make({ failed_checks: ["judge"] }))).toBe(true);
-    expect(needsReview(make({ failed_checks: ["semantic_similarity"] }))).toBe(true);
-    expect(needsReview(make({ failed_checks: ["json_valid"] }))).toBe(false);
-    expect(needsReview(make({}))).toBe(false);
+  it("chaque motif du contrat a un libellé", () => {
+    for (const reason of ["flaky", "judge_failed", "similarity_failed", "regressed"] as const) {
+      expect(REVIEW_REASON_LABELS[reason]).toBeTruthy();
+    }
   });
 
-  it("construit la file à partir des campagnes terminées seulement", () => {
-    const runs = ["demo-run-004", "demo-run-003", "demo-run-002"].map((id) => demoRun(id)!);
-    const queue = buildReviewQueue(runs);
+  it("la file de démo n'utilise que des motifs du contrat et deux sorties", () => {
+    const queue = demoReviewQueue();
     expect(queue.length).toBeGreaterThan(0);
-    expect(queue.some((item) => item.run_id === "demo-run-004")).toBe(false);
-    expect(queue.every((item) => needsReview(item.case))).toBe(true);
+    for (const item of queue) {
+      expect(Object.keys(REVIEW_REASON_LABELS)).toContain(item.reason);
+      expect(item.baseline_output).not.toBe("");
+      expect(item.candidate_output).not.toBe("");
+    }
   });
 });
 
 describe("banc du détecteur", () => {
-  it("calcule précision, rappel, faux positifs et temps moyen", () => {
-    const m = benchmarkMetrics([
-      { id: "a", label: "regression", predicted: "BLOCK", detection_time_s: 100 },
-      { id: "b", label: "regression", predicted: "BLOCK", detection_time_s: 300 },
-      { id: "c", label: "regression", predicted: "PASS", detection_time_s: null },
-      { id: "d", label: "neutral", predicted: "BLOCK", detection_time_s: 50 },
-      { id: "e", label: "neutral", predicted: "PASS", detection_time_s: null },
-    ]);
-    expect(m.truePositives).toBe(2);
-    expect(m.falsePositives).toBe(1);
-    expect(m.falseNegatives).toBe(1);
-    expect(m.precision).toBeCloseTo(2 / 3);
-    expect(m.recall).toBeCloseTo(2 / 3);
-    expect(m.meanDetectionTimeS).toBe(200);
+  const stub = demoBenchmark("demo-bench-001")!.result!;
+  const k2 = demoBenchmark("demo-bench-002")!.result!;
+
+  it("classe l'issue de chaque mutation selon la variante", () => {
+    const warnOnRegression = k2.mutations.find((m) => m.id === "oubli-chauffage")!;
+    expect(mutationOutcome(warnOnRegression, "block")).toBe("missed");
+    expect(mutationOutcome(warnOnRegression, "block_or_warn")).toBe("detected");
+
+    const warnOnNeutral = k2.mutations.find((m) => m.id === "reformulation-neutre")!;
+    expect(mutationOutcome(warnOnNeutral, "block")).toBe("correct");
+    expect(mutationOutcome(warnOnNeutral, "block_or_warn")).toBe("false_positive");
   });
 
-  it("la variante WARN augmente le rappel", () => {
-    const { mutations } = demoBenchmark();
-    const strict = benchmarkMetrics(mutations, false);
-    const loose = benchmarkMetrics(mutations, true);
-    expect(loose.recall!).toBeGreaterThan(strict.recall!);
+  it("marque les mutations ignorées sans les compter", () => {
+    const skipped = stub.mutations.filter((m) => m.skipped);
+    expect(skipped.map((m) => m.id)).toEqual(["k2-sans-json", "k2-contexte-court"]);
+    for (const m of skipped) {
+      expect(mutationOutcome(m, "block")).toBe("skipped");
+      expect(m.decision).toBeNull();
+    }
+    const counted = stub.block.true_positives + stub.block.false_negatives + stub.block.false_positives + stub.block.true_negatives;
+    expect(counted).toBe(stub.mutations.length - skipped.length);
   });
 
-  it("renvoie null quand les métriques sont indéfinies", () => {
-    const m = benchmarkMetrics([]);
-    expect(m.recall).toBeNull();
-    expect(m.precision).toBeNull();
-    expect(m.meanDetectionTimeS).toBeNull();
+  it("les métriques de démo sont cohérentes avec les mutations (variante large : rappel ≥ strict)", () => {
+    expect(k2.block.recall!).toBeLessThan(k2.block_or_warn.recall!);
+    expect(k2.block_or_warn.false_positives).toBe(1);
+    expect(k2.block.false_positives).toBe(0);
+    const detected = k2.mutations.filter((m) => m.label === "regression" && isDetected(m, "block")).length;
+    expect(k2.block.true_positives).toBe(detected);
+  });
+
+  it("formate les valeurs absentes", () => {
+    expect(formatOptionalRate(null)).toBe("n/a");
+    expect(formatOptionalRate(1)).toBe(`100,0${NBSP}%`);
+    expect(formatOptionalLatency(null)).toBe("n/a");
+  });
+});
+
+describe("données de démo : packs réels", () => {
+  it("reprennent les trois packs du dépôt (35 cas)", () => {
+    const summaries = demoPackSummaries();
+    expect(summaries.map((p) => p.id)).toEqual(["artisans-btp", "clinique-esthetique", "industrie-logistique"]);
+    expect(summaries.reduce((n, p) => n + p.cases, 0)).toBe(35);
+  });
+
+  it("proposent les cibles stub-v1 et k2-v1 (K2 Horizon local)", () => {
+    const targets = demoTargets();
+    expect(targets.map((t) => t.name).sort()).toEqual(["k2-v1", "stub-v1"]);
+    expect(targets.find((t) => t.name === "k2-v1")).toMatchObject({ provider: "ollama", model: LOCAL_MODEL });
+    expect(LOCAL_MODEL).toBe("ifm/k2-horizon:3.7b");
   });
 });
