@@ -215,7 +215,7 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 |---|---|---|
 | Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
 | backend : moteur, CLI, API, tests | Codex via Orca | à faire |
-| frontend : tableau de bord | T3 Code | fait : 5 pages, client d'API typé, mode démo, 29 tests Vitest ; `npm run build` et `npm run lint` verts (lancer et tester : `frontend/README.md`). Non branché à l'API réelle : pas d'endpoint pour le banc du détecteur ni la file de revue, un seul `sample_output` par cas |
+| frontend : tableau de bord | T3 Code | fait : 5 pages branchées sur les routes du contrat (dont `/reviews/queue` et `/benchmarks`, bouton « Lancer le banc », badge « modèle local » via `/health`), mode démo avec les vrais packs, 35 tests Vitest ; `npm run build` et `npm run lint` verts (lancer et tester : `frontend/README.md`). Pas encore essayé contre l'API réelle |
 | infra : compose, Terraform, CI | Hermes via Orca | à faire |
 | packs : 3 niches + mutations, cibles stub-v1 et k2-v1 | Claude Code | fait (branche packs-niches) : 35 cas, stub-v1 passe 35/35, chaque mutation « regression » casse au moins un cas (simulation) |
 | agents LangGraph | phase 2 | à faire |

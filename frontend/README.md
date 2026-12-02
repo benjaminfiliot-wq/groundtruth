@@ -29,12 +29,25 @@ npm run build       # build de production
 | `/` | dernières campagnes, décision PASS/WARN/BLOCK colorée, delta du taux de réussite | `GET /runs` |
 | `/runs/{id}` | verdict, raisons, métriques, tableau des cas (filtres régressé / flaky / critique), sortie de la candidate | `GET /runs/{id}`, lien vers `/runs/{id}/report.md` |
 | `/packs`, `/packs/{id}` | liste des packs, seuils, tâches, cas | `GET /packs`, `GET /packs/{id}` |
-| `/reviews` | file des cas à revoir, boutons ok/ko + note | `GET /runs`, `GET /runs/{id}`, `POST /reviews` |
-| `/benchmark` | précision, rappel, faux positifs, temps de détection | aucun (voir ci-dessous) |
+| `/reviews` | file des cas à revoir (sorties avant/après, motif), boutons ok/ko + note, revues déjà enregistrées | `GET /reviews/queue`, `GET /reviews`, `POST /reviews` |
+| `/benchmark` | formulaire « Lancer le banc » (pack, cible, répétitions), historique, métriques BLOCK seul et BLOCK ou WARN, mutations (ignorées marquées), actualisation automatique tant que le banc tourne | `GET /benchmarks`, `GET /benchmarks/{id}`, `POST /benchmarks`, `GET /packs`, `GET /targets` |
+
+L'en-tête affiche le badge « modèle local : ifm/k2-horizon:3.7b » quand `GET /health` renvoie `ollama: true` (démonstration officielle, §0 du contrat), et « Ollama hors ligne » sinon ; rien si l'API est absente.
+
+## Données de démonstration
+
+`src/lib/demo.ts` fournit campagnes, revues et bancs **illustratifs** (jamais des mesures). Les packs (`src/lib/demo-packs.ts`) sont générés depuis les vrais packs du dépôt :
+
+```bash
+pip install pyyaml
+python scripts/gen-demo-packs.py     # depuis frontend/ ; réécrit src/lib/demo-packs.ts
+```
+
+Cibles de démo : `stub-v1` (CI) et `k2-v1` (K2 Horizon local, via Ollama).
 
 ## Hypothèses là où le contrat est muet
 
-- **Sortie avant/après** : le verdict (§4.1) ne contient qu'un `sample_output` par cas (celui de la candidate) ; « avant » montre donc le taux de réussite de la baseline, « après » la sortie de la candidate. Il suffira d'ajouter un champ côté API pour afficher les deux sorties.
-- **Pack complet** (`GET /packs/{id}`) : lu comme `pack.yaml` + `cases` (liste des cas fusionnés). Un champ absent est toléré (la page n'affiche simplement pas la section).
-- **File de revue** : aucun endpoint de « désaccords du juge ». La file est déduite des campagnes terminées : cas instables (`flaky`) ou dont `failed_checks` contient `judge` / `semantic_similarity` (`needsReview` dans `src/lib/verdict.ts`). En mode démo, les revues ne sont pas envoyées.
-- **Banc du détecteur** : aucun endpoint dans §6, la page n'appelle pas l'API et affiche toujours des données de démonstration (annoncées comme telles). Les métriques sont calculées par `benchmarkMetrics` à partir des mutations (`label`, décision prédite, temps de détection) ; case à cocher pour la variante « WARN compte comme détection ».
+- **Sortie avant/après dans le détail d'une campagne** : le verdict (§4.1) ne contient qu'un `sample_output` par cas (celui de la candidate) ; « avant » y montre le taux de réussite de la baseline. La file de revue, elle, a les deux sorties (`baseline_output`, `candidate_output`).
+- **Pack complet** (`GET /packs/{id}`) : lu comme `pack.yaml` + `cases` (liste des cas fusionnés). Un champ absent est toléré.
+- **`target` de `POST /benchmarks`** : le champ `file` renvoyé par `GET /targets` (ex. `targets/k2-v1.yaml`), que le backend accepte aussi bien avec ou sans préfixe.
+- **Variantes du banc** : « détectée » = décision `BLOCK` (variante `block`) ou `BLOCK`/`WARN` (variante `block_or_warn`), lu sur le champ `decision` de chaque mutation.
