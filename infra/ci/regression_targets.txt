@@ -1,0 +1,14 @@
+# Paires pack/cible à tester par la porte de régression
+# (.github/workflows/regression-gate.yml).
+#
+# Format texte simple (une paire par ligne, commentaires avec #) pour rester
+# lisible sans dépendance supplémentaire dans le workflow :
+#
+#   <dossier_du_pack> <fichier_cible>
+#
+# Si ce fichier est absent ou ne contient aucune paire exploitable, la porte
+# de régression teste par défaut le produit cartésien de tous les packs
+# (packs/*) et de toutes les cibles (targets/*.yaml) présents dans la PR.
+#
+# Exemple (à décommenter une fois le pack et la cible livrés) :
+# packs/artisans-btp targets/triage-k2-v1.yaml
