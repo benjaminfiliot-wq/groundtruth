@@ -106,7 +106,7 @@ Une version du système IA = un modèle + ses prompts. La baseline et la candida
 ```yaml
 name: triage-k2-v1
 provider: ollama            # ollama | openai (compatible : LiteLLM, FreeLLMAPI) | stub
-model: ifm/k2-horizon:3.7b
+model: ifm/k2-horizon:3.7b  # facultatif (vide) pour le fournisseur stub
 base_url: http://localhost:11434
 system_prompt: |
   Tu tries les demandes entrantes d'une entreprise. Réponds uniquement en JSON.
@@ -153,6 +153,18 @@ stub_default:
 ### 4.2 Banc du détecteur (`groundtruth benchmark`)
 `mutations.yaml` du pack : liste `{id, label: regression|neutral, providers?: [ollama, openai, stub], description?, apply: {...}}` (sans `providers` : toutes les cibles ; une mutation dont le fournisseur de la cible n'est pas listé est ignorée) avec `apply` parmi `drop_prompt_line: <n>`, `replace_prompt: {from, to}`, `swap_model: <modèle>`, `set_option: {clé: valeur}`, `drop_stub_rule: {task, index}`, `noop_whitespace: true`. Pour chaque mutation : campagne candidate, prédiction = décision `BLOCK` (et `WARN` en variante). Sorties : précision, rappel, faux positifs, temps moyen de détection.
 
+Sortie JSON du banc :
+
+```json
+{"pack": "artisans-btp", "target": "stub-v1", "created_at": "...",
+ "block": {"precision": 1.0, "recall": 1.0, "false_positives": 0, "true_positives": 3, "false_negatives": 0, "true_negatives": 2},
+ "block_or_warn": {"precision": 1.0, "recall": 1.0, "false_positives": 0, "true_positives": 3, "false_negatives": 0, "true_negatives": 2},
+ "mean_detection_time_s": 0.004,
+ "mutations": [{"id": "oubli-effraction", "label": "regression", "decision": "BLOCK", "detected": true,
+                "skipped": false, "skip_reason": null, "detection_time_s": 0.003, "regressed_cases": ["urg-vitre-effraction"]}]}
+```
+Une mutation ignorée (`providers` ne contient pas le fournisseur de la cible) a `skipped: true` et n'entre dans aucune métrique.
+
 ## 5. CLI (`uv run --project backend groundtruth ...`)
 
 ```
@@ -177,6 +189,11 @@ Code de sortie : 0 = PASS (ou WARN si `--fail-on block`), 1 = échec selon `--fa
 | GET | `/runs/{id}` | `{id, status, created_at, finished_at, pack, baseline, candidate, verdict}` |
 | GET | `/runs/{id}/report.md` | rapport Markdown |
 | POST | `/reviews` | `{run_id, case_id, label: ok|ko, note}` (notes humaines, calibrage du juge) |
+| GET | `/reviews/queue` | `[{run_id, case_id, task, reason: flaky|judge_failed|similarity_failed|regressed, baseline_output, candidate_output}]` (cas à revoir par un humain, tirés des campagnes terminées, sans ceux déjà notés) |
+| GET | `/reviews` | `[{run_id, case_id, label, note, created_at}]` |
+| POST | `/benchmarks` | corps `{pack, target, repeats}` → `{id, status:"queued"}` |
+| GET | `/benchmarks` | `[{id, created_at, pack, target, status, block: {precision, recall, false_positives}}]` |
+| GET | `/benchmarks/{id}` | `{id, status, created_at, finished_at, pack, target, result}` (`result` = sortie JSON du banc, § 4.2) |
 
 `status` ∈ `queued`, `running`, `done`, `error`. Stockage : SQLite (`GROUNDTRUTH_DB`, défaut `data/groundtruth.db`), Postgres en option. CORS autorisé pour `http://localhost:3000`.
 
