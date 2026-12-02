@@ -192,7 +192,7 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 | Module | Responsable | État |
 |---|---|---|
 | Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
-| backend : moteur, CLI, API, tests | Codex via Orca | à faire |
+| backend : moteur, CLI, API, tests | Codex via Orca | fait (§ 2 à 6) ; 30 tests pytest sous Python 3.12, campagnes stub sans Ollama |
 | frontend : tableau de bord | T3 Code | à faire |
 | infra : compose, Terraform, CI | Hermes via Orca | à faire |
 | packs : 3 niches + mutations | Claude Code | à faire |
