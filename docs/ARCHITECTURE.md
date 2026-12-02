@@ -194,6 +194,6 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 | Contrat (ce fichier), README, AGENTS | Claude Code (orchestrateur) | fait |
 | backend : moteur, CLI, API, tests | Codex via Orca | à faire |
 | frontend : tableau de bord | T3 Code | à faire |
-| infra : compose, Terraform, CI | Hermes via Orca | à faire |
+| infra : compose, Terraform, CI | Hermes via Orca | fait (docker-compose api/frontend/ollama cpu+gpu/webhook, Terraform local + module oci optionnel, CI + porte de régression) |
 | packs : 3 niches + mutations | Claude Code | à faire |
 | agents LangGraph | phase 2 | à faire |
