@@ -112,6 +112,7 @@ prompts:                    # gabarit par tâche, {input} = texte du cas ; 'defa
     Réponds {"urgent": true|false, "metier": "..."}.
 options: {num_ctx: 32768, temperature: 0.6, seed: 7}
 # provider stub : règles déterministes par tâche (CI sans GPU, démos instantanées)
+# correspondance : sous-chaîne insensible à la casse, première règle gagnante, sinon stub_default[tâche]
 stub_rules:
   triage_urgence:
     - {if_any: [fuite, inond, effraction, cassé], then: '{"urgent": true}'}
@@ -146,7 +147,7 @@ stub_default:
 ```
 
 ### 4.2 Banc du détecteur (`groundtruth benchmark`)
-`mutations.yaml` du pack : liste `{id, label: regression|neutral, apply: {...}}` avec `apply` parmi `drop_prompt_line: <n>`, `replace_prompt: {from, to}`, `swap_model: <modèle>`, `set_option: {clé: valeur}`, `drop_stub_rule: {task, index}`, `noop_whitespace: true`. Pour chaque mutation : campagne candidate, prédiction = décision `BLOCK` (et `WARN` en variante). Sorties : précision, rappel, faux positifs, temps moyen de détection.
+`mutations.yaml` du pack : liste `{id, label: regression|neutral, providers?: [ollama, openai, stub], description?, apply: {...}}` (sans `providers` : toutes les cibles ; une mutation dont le fournisseur de la cible n'est pas listé est ignorée) avec `apply` parmi `drop_prompt_line: <n>`, `replace_prompt: {from, to}`, `swap_model: <modèle>`, `set_option: {clé: valeur}`, `drop_stub_rule: {task, index}`, `noop_whitespace: true`. Pour chaque mutation : campagne candidate, prédiction = décision `BLOCK` (et `WARN` en variante). Sorties : précision, rappel, faux positifs, temps moyen de détection.
 
 ## 5. CLI (`uv run --project backend groundtruth ...`)
 
@@ -195,5 +196,5 @@ Concepteur de tests (génère des cas à partir du pack et de journaux anonymis�
 | backend : moteur, CLI, API, tests | Codex via Orca | à faire |
 | frontend : tableau de bord | T3 Code | à faire |
 | infra : compose, Terraform, CI | Hermes via Orca | à faire |
-| packs : 3 niches + mutations | Claude Code | à faire |
+| packs : 3 niches + mutations, cibles stub-v1 et k2-v1 | Claude Code | fait (branche packs-niches) : 35 cas, stub-v1 passe 35/35, chaque mutation « regression » casse au moins un cas (simulation) |
 | agents LangGraph | phase 2 | à faire |
