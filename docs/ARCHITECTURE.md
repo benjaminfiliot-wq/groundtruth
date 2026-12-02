@@ -6,6 +6,10 @@ Définition : *a model regression detection system that tests your AI whenever a
 
 Sources de conception : `D:\BENJA\Base_agence_IA_V4/V5_maj/V6_complete` (projet portfolio « Groundtruth » : évals, baseline, régression, alerte qualité ; métriques rappel/précision, erreurs critiques, détection de régression ; stack pytest, Ragas, Langfuse, GitHub Actions) et la stack de l'agence (Next.js, FastAPI, LangGraph, n8n, Postgres/pgvector, Qdrant, bge-m3, Langfuse, OpenTelemetry, Prometheus/Grafana, Docker Compose, Terraform).
 
+## 0. Objectif final (exigence du concours)
+
+La démonstration officielle **tourne avec le modèle local** : le système testé est K2 Horizon (`ifm/k2-horizon:3.7b`, cible `targets/k2-v1.yaml`) via Ollama, le juge LLM est K2 Horizon et les embeddings sont bge-m3, tous sur la machine. Aucune API distante n'est nécessaire. Le fournisseur `stub` sert **uniquement** à la CI GitHub (pas de GPU) et aux tests unitaires. Les mesures de performance (temps par cas, débit, durée d'une campagne) sont prises avec K2 sur le matériel réel.
+
 ## 1. Vue d'ensemble
 
 ```
