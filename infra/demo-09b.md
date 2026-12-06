@@ -4,9 +4,9 @@
 
 À 16 h 28 (Paris), l’API partagée signalait zéro campagne en file et zéro en cours. Son catalogue proposait la baseline 0.9B, mais pas la candidate. Ollama répondait sur les routes d’inventaire et le tag exact 0.9B était installé. L’inventaire montrait aussi des modèles déjà chargés par d’autres travaux. La machine disposait d’environ 3,3 Gio libres sur 31,4 Gio. Le chantier embeddings était en cours selon le chef de chantier. Une file vide sur cette API ne couvre pas les appels directs à Ollama.
 
-- [PR #14](https://github.com/benjaminfiliot-wq/groundtruth/pull/14), ouverte au contrôle. Les deux cibles y sont définies. Les diagnostics de validation du garde-fou (précision 62,5 %, rappel 83,3 %) et du juge (66,7 %, 100 % au seuil 3,5) restent sous les critères de qualification. Pour la répétition, consigner les réglages effectifs et les contrôles désactivés d’après le pack servi.
-- [PR #13](https://github.com/benjaminfiliot-wq/groundtruth/pull/13), ouverte au contrôle. Le compte rendu de la branche indique sept workflows publiés et des essais stub. L’Assistant reste en brouillon. Confirmer le routage sur l’instance avec son responsable avant de brancher le webhook.
-- [PR #18](https://github.com/benjaminfiliot-wq/groundtruth/pull/18). Son essai Chromium compare stub à stub et vérifie PASS et le rapport Markdown. Cette preuve appartient au parcours stub. La suite backend de référence exécutée ici donne **125 réussis, 7 sautés, 2 désélectionnés** avec Ollama neutralisé.
+- PR #14, ouverte au contrôle. Les deux cibles y sont définies. Les diagnostics de validation du garde-fou (précision 62,5 %, rappel 83,3 %) et du juge (66,7 %, 100 % au seuil 3,5) restent sous les critères de qualification. Pour la répétition, consigner les réglages effectifs et les contrôles désactivés d’après le pack servi.
+- PR #13, ouverte au contrôle. Le compte rendu de la branche indique sept workflows publiés et des essais stub. L’Assistant reste en brouillon. Confirmer le routage sur l’instance avec son responsable avant de brancher le webhook.
+- PR #18. Son essai Chromium compare stub à stub et vérifie PASS et le rapport Markdown. Cette preuve appartient au parcours stub. La suite backend de référence exécutée ici donne **125 réussis, 7 sautés, 2 désélectionnés** avec Ollama neutralisé.
 - Compose v5.8.1 a validé le plan limité à `api`, `frontend` et `webhook`. Aucun conteneur lancé. La campagne réelle, sa durée, la preuve navigateur, le webhook réel et l’historique associé restent en attente.
 
 ## Contrôles hors modèle
